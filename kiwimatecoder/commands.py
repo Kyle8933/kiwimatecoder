@@ -31,6 +31,7 @@ from kiwimatecoder.config import (
     clear_always_allowed_tools,
     clear_budget,
     clear_command_rules,
+    coerce_reasoning_effort,
     MEDIA_KINDS,
     OUTPUT_STYLES,
     REASONING_EFFORTS,
@@ -854,6 +855,90 @@ def _mode(arg: str, session: Session, console: Console) -> str:
     return CommandResult.CONTINUE
 
 
+_EFFORT_CLEAR_WORDS = frozenset({"default", "clear", "reset", "none", "unset"})
+_EFFORT_USAGE = "Usage: /effort [minimal|low|medium|high|default] [--save]"
+
+
+def _effort(arg: str, session: Session, console: Console) -> str:
+    """Set the reasoning effort for this session, optionally saving the default."""
+    words = arg.split()
+    save = False
+    tokens: list[str] = []
+    for word in words:
+        if word.lower() in {"--save", "save"}:
+            save = True
+        else:
+            tokens.append(word)
+    if len(tokens) > 1:
+        console.print(f"[yellow]{escape(_EFFORT_USAGE)}[/yellow]")
+        return CommandResult.CONTINUE
+    value = tokens[0].strip().lower() if tokens else ""
+
+    if not value:
+        _print_effort(session, console)
+        return CommandResult.CONTINUE
+
+    if value in _EFFORT_CLEAR_WORDS:
+        session.reasoning_effort = None
+        if save:
+            set_sampling({"reasoning_effort": None})
+            console.print(
+                "[green]Reasoning effort session override and saved default "
+                "cleared; the provider's own default applies.[/green]"
+            )
+            return CommandResult.CONTINUE
+        saved = get_sampling().get("reasoning_effort")
+        if saved:
+            console.print(
+                "[green]Reasoning effort session override cleared.[/green] "
+                f"The saved default ({escape(str(saved))}) applies."
+            )
+        else:
+            console.print(
+                "[green]Reasoning effort session override cleared.[/green] "
+                "The provider's own default applies."
+            )
+        return CommandResult.CONTINUE
+
+    try:
+        effort = coerce_reasoning_effort(value)
+    except ValueError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        console.print(f"[yellow]{escape(_EFFORT_USAGE)}[/yellow]")
+        return CommandResult.CONTINUE
+    session.reasoning_effort = effort
+    if save:
+        set_sampling({"reasoning_effort": effort})
+        console.print(
+            f"[green]Reasoning effort set to {escape(effort)} for this session "
+            "and saved as the default.[/green]"
+        )
+    else:
+        console.print(
+            f"[green]Reasoning effort set to {escape(effort)} for this "
+            "session.[/green] "
+            f"[dim]`/effort {escape(effort)} --save` makes it the default.[/dim]"
+        )
+    return CommandResult.CONTINUE
+
+
+def _print_effort(session: Session, console: Console) -> None:
+    """Show the effective reasoning effort and where it comes from."""
+    if session.reasoning_effort:
+        console.print(
+            "Reasoning effort: "
+            f"[cyan]{escape(session.reasoning_effort)}[/cyan] (this session)"
+        )
+        return
+    saved = get_sampling().get("reasoning_effort")
+    if saved:
+        console.print(
+            f"Reasoning effort: [cyan]{escape(str(saved))}[/cyan] (saved default)"
+        )
+        return
+    console.print("Reasoning effort: [cyan]provider default[/cyan]")
+
+
 def _dry_run(arg: str, session: Session, console: Console) -> str:
     token = arg.strip().lower()
     if token in {"", "status", "show"}:
@@ -1449,6 +1534,8 @@ def _config_show(session: Session, console: Console) -> None:
         ", ".join(f"{key}={value}" for key, value in sampling.items())
         or "provider defaults"
     )
+    if session.reasoning_effort:
+        sampling_line += f" (session reasoning_effort={session.reasoning_effort})"
     console.print(
         f"Output style: [cyan]{escape(session.output_style)}[/cyan]\n"
         f"Sampling: [cyan]{escape(sampling_line)}[/cyan]\n"
@@ -2585,13 +2672,22 @@ def _config_commands(  # noqa: C901 - small parser, mirrors the other config sec
     )
 
 
-def _config_sampling(action_parts: list[str], console: Console) -> None:
+def _config_sampling(
+    action_parts: list[str], console: Console, session: Session | None = None
+) -> None:
     action = action_parts[0].lower() if action_parts else "show"
     rest = action_parts[1:]
 
     if action in {"show", "list", "ls"}:
         sampling = get_sampling()
         if not sampling:
+            if session is not None and session.reasoning_effort:
+                console.print(
+                    "[dim]Sampling: provider defaults (nothing saved). "
+                    "Reasoning effort session override:[/dim] "
+                    f"[cyan]{escape(session.reasoning_effort)}[/cyan]"
+                )
+                return
             console.print("[dim]Sampling: provider defaults (nothing set).[/dim]")
             return
         console.print(
@@ -2601,6 +2697,11 @@ def _config_sampling(action_parts: list[str], console: Console) -> None:
                 for key, value in sampling.items()
             )
         )
+        if session is not None and session.reasoning_effort:
+            console.print(
+                "Reasoning effort session override: "
+                f"[cyan]{escape(session.reasoning_effort)}[/cyan]"
+            )
         return
 
     if action in {"set", "update"}:
@@ -2622,6 +2723,9 @@ def _config_sampling(action_parts: list[str], console: Console) -> None:
         except ValueError as exc:
             console.print(f"[red]{escape(str(exc))}[/red]")
             return
+        if session is not None and "reasoning_effort" in updates:
+            # The saved default the user just typed wins over a session override.
+            session.reasoning_effort = None
         console.print(
             "[green]Sampling set:[/green] "
             + ", ".join(f"{key}={escape(str(value))}" for key, value in effective.items())
@@ -2630,6 +2734,8 @@ def _config_sampling(action_parts: list[str], console: Console) -> None:
 
     if action in {"reset", "clear"}:
         reset_sampling()
+        if session is not None:
+            session.reasoning_effort = None
         console.print("[green]Sampling reset to provider defaults.[/green]")
         return
 
@@ -3609,7 +3715,7 @@ def _config(arg: str, session: Session, console: Console,
     elif section == "acp":
         _config_acp(rest, console)
     elif section == "sampling":
-        _config_sampling(rest, console)
+        _config_sampling(rest, console, session)
     elif section == "web":
         _config_web(rest, console)
     elif section == "network":
@@ -3762,7 +3868,12 @@ def _action(key: str, label: str, *action: str, confirm: str = "") -> _Setting:
 
 
 def _sampling_value(key: str) -> Callable[[Session], str]:
-    return lambda _session: _preview(get_sampling().get(key), "provider default")
+    def current(session: Session) -> str:
+        if key == "reasoning_effort" and session.reasoning_effort:
+            return _preview(session.reasoning_effort, "provider default")
+        return _preview(get_sampling().get(key), "provider default")
+
+    return current
 
 
 def _budget_value(key: str, unit: str) -> Callable[[Session], str]:
@@ -6381,6 +6492,7 @@ _COMMANDS: dict[str, Callable[[str, Session, Console], str]] = {
     "model": _model,
     "provider": _provider,
     "mode": _mode,
+    "effort": _effort,
     "dry-run": _dry_run,
     "dryrun": _dry_run,
     "tools": _tools,
@@ -6534,6 +6646,11 @@ _HELP_GROUPS = [
                 "Choose or directly set the permission mode.",
             ),
             (
+                "/effort [minimal|low|medium|high|default] [--save]",
+                "Set the model's reasoning effort for this session; --save "
+                "also makes it the saved default.",
+            ),
+            (
                 "/dry-run [on|off|toggle]",
                 "Preview mutating actions without running them.",
             ),
@@ -6609,6 +6726,7 @@ _COMMAND_DESCRIPTIONS = {
     "model": "Choose a model, set one by name, refresh the list, or search.",
     "provider": "Choose a failover roster (checklist), or replace it with one provider by id.",
     "mode": "Choose or directly set the permission mode.",
+    "effort": "Set the model's reasoning effort for this session, or save a default.",
     "dry-run": "Preview mutating actions without running them.",
     "dryrun": "Alias for /dry-run.",
     "tools": "List available tools.",
@@ -6673,6 +6791,14 @@ _MODE_DESCRIPTIONS = {
     "ask": "Approve writes and shell commands.",
     "auto-accept": "Run writes and commands without prompting.",
     "plan": "Read-only planning mode.",
+}
+
+_EFFORT_DESCRIPTIONS = {
+    "minimal": "Least reasoning, fastest replies.",
+    "low": "A little reasoning.",
+    "medium": "Balanced reasoning.",
+    "high": "Most reasoning, slowest and most expensive.",
+    "default": "Drop the session override (saved default or provider default).",
 }
 
 _GOAL_ACTION_DESCRIPTIONS = {
@@ -6791,6 +6917,17 @@ def _selection_prompt(
             selected=session.mode.value,
         )
 
+    if name == "effort":
+        return SelectionPrompt(
+            title="Select reasoning effort",
+            text="Choose how much the model reasons before replying (this session).",
+            options=tuple(
+                CommandOption(value, f"{value} — {description}")
+                for value, description in _EFFORT_DESCRIPTIONS.items()
+            ),
+            selected=session.reasoning_effort,
+        )
+
     return None
 
 
@@ -6820,6 +6957,8 @@ def slash_argument_completions(
         choices = _MEDIA_ACTION_DESCRIPTIONS
     elif command == "mode":
         choices = _MODE_DESCRIPTIONS
+    elif command == "effort":
+        choices = _EFFORT_DESCRIPTIONS
     elif command == "memory":
         choices = _MEMORY_ACTION_DESCRIPTIONS
     elif command == "goal":

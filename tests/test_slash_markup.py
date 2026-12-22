@@ -44,6 +44,7 @@ TYPED = [
     "/fork {V}", "/goal {V}", "/help {V}", "/index {V}", "/jobs {V}", "/jobs show {V}",
     "/jobs cancel {V}", "/lsp {V}", "/mcp {V}", "/media {V}", "/memory {V}",
     "/memory add {V}", "/memory add-user {V}", "/memory clear {V}", "/mode {V}",
+    "/effort {V}",
     "/model {V}", "/provider {V}", "/sessions {V}", "/share import {V}",
     "/share {V}", "/sync {V}", "/templates {V}", "/todos {V}", "/tools {V}",
     "/undo {V}", "/rewind {V}", "/image {V}", "/video {V}",
@@ -63,7 +64,7 @@ TYPED = [
 SHOW = [
     "/checkpoints", "/context", "/cost", "/files", "/goal", "/help", "/index", "/jobs",
     "/jobs show job1", "/jobs cancel job1", "/lsp", "/mcp", "/media", "/memory",
-    "/mode", "/model", "/provider", "/sessions", "/templates", "/todos",
+    "/mode", "/effort", "/model", "/provider", "/sessions", "/templates", "/todos",
     "/tools", "/video", "/dry-run", "/share", "/sync", "/undo",
     "/index status", "/index build",
 ]
@@ -506,9 +507,10 @@ def test_state_read_from_a_saved_session_is_shown_literally(hostile, setup):
     session = _session(setup(hostile), "m")
     session.output_style = hostile
     session.todos = [{"content": hostile, "status": hostile}]
+    session.reasoning_effort = hostile
     console = StrictConsole(hostile)
 
-    for command in ("/todos", "/config", "/config style"):
+    for command in ("/todos", "/config", "/config style", "/config sampling", "/effort"):
         console.problems.clear()
         dispatch(command, session, console)
         assert not console.problems, (command, console.problems)
@@ -522,6 +524,7 @@ def test_state_read_from_a_saved_session_is_shown_literally(hostile, setup):
         ("/mcp bogus", "[list|reload]"),
         ("/lsp bogus", "[status|on|off|restart]"),
         ("/dry-run bogus", "[on|off|toggle]"),
+        ("/effort bogus", "[minimal|low|medium|high|default]"),
         ("/undo bogus", "[count]"),
         ("/compact bogus", "[token_budget]"),
         ("/jobs bogus", "[list|show <id>|cancel <id>|tick|run <prompt>]"),

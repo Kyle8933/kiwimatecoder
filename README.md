@@ -173,6 +173,7 @@ paths outside the workspace root; writes stay sandboxed.
 | `/model [name\|refresh\|list\|search <term>]` | Interactively choose a model (the list is refreshed from the provider), set one by name, refresh/show the list, or search the full catalog by name. The choice is remembered for that provider. |
 | `/provider [id]` | Choose a failover roster (checklist; experimental providers sit in their own box at the top), or replace it with one provider by id. Asks for a model for each provider that has none. |
 | `/mode [ask\|auto-accept\|plan]` | Interactively choose, or directly set, the permission mode. |
+| `/effort [minimal\|low\|medium\|high\|default] [--save]` | Interactively choose, or directly set, the model's reasoning effort for this session. `--save` also makes it the saved default; `default` drops the session override. |
 | `/dry-run [on\|off\|toggle]` | Preview mutating actions without running them. |
 | `/undo [count]`, `/checkpoints` | Restore files changed by recent tools, or list checkpoints. |
 | `/todos` | Show the agent's task list. |
@@ -1466,6 +1467,20 @@ kiwimatecoder config sampling set temperature=0.2 top_p=0.9 max_tokens=4096 reas
 kiwimatecoder config sampling show
 kiwimatecoder config sampling reset
 ```
+
+Reasoning effort has a shortcut in the REPL:
+
+```text
+/effort high            # this session only
+/effort high --save     # and save it as the default
+/effort default         # drop the session override
+/effort                 # show the effective value and where it comes from
+```
+
+Bare `/effort` opens a picker (`minimal`, `low`, `medium`, `high`, `default`)
+when one is available. The session override is remembered with `/save` and
+`--resume`, and `/config sampling set reasoning_effort=...` or
+`/config sampling reset` clears it.
 
 Output styles shape the agent's replies: `default`, `concise`, `explanatory`,
 or `code`. Set one with `config style set <name>` (or `/config style set`). For

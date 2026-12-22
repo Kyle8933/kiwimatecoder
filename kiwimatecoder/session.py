@@ -13,6 +13,7 @@ from typing import Any
 
 from kiwimatecoder.checkpoints import Checkpoint, CheckpointStore
 from kiwimatecoder.config import (
+    coerce_reasoning_effort,
     ensure_config_dir,
     get_provider_config,
     resolve_model,
@@ -24,6 +25,21 @@ from kiwimatecoder.providers import ProviderConfig
 from kiwimatecoder.shell import ShellManager
 
 SESSION_FORMAT_VERSION = 2
+
+
+def _session_reasoning_effort(value: Any) -> str | None:
+    """A saved per-session effort override, validated.
+
+    A session file can be hand-edited or come from a share bundle, so an
+    unusable value is dropped (the configured default applies) instead of
+    failing the load.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return coerce_reasoning_effort(value)
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -47,6 +63,9 @@ class Session:
     # Output style name and a user-supplied system-prompt addition.
     output_style: str = "default"
     custom_system_prompt: str | None = None
+    # Per-session reasoning-effort override set with /effort; None means the
+    # configured sampling default (or, when that is unset, the provider's own).
+    reasoning_effort: str | None = None
     # Command allow/deny regexes (see permissions.gate).
     command_rules: dict[str, list[str]] = field(default_factory=dict)
     # Show actions without running them when True.
@@ -315,6 +334,7 @@ class Session:
             "models": self.models,
             "output_style": self.output_style,
             "custom_system_prompt": self.custom_system_prompt,
+            "reasoning_effort": self.reasoning_effort,
             "command_rules": self.command_rules,
             "dry_run": self.dry_run,
             "trusted_workspace": self.trusted_workspace,
@@ -351,6 +371,7 @@ class Session:
                 str(k): str(v) for k, v in (data.get("models") or {}).items()
             },
             output_style=str(data.get("output_style") or "default"),
+            reasoning_effort=_session_reasoning_effort(data.get("reasoning_effort")),
             custom_system_prompt=(
                 str(data["custom_system_prompt"])
                 if data.get("custom_system_prompt")

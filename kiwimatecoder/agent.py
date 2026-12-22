@@ -179,10 +179,15 @@ class Agent:
                     env=provider.key_env,
                 )
             )
+        sampling = get_sampling()
+        # A /effort override applies to this session only; it wins over the
+        # saved default so /effort default falls back to config.
+        if self.session.reasoning_effort:
+            sampling["reasoning_effort"] = self.session.reasoning_effort
         return UnifiedClient(
             provider,
             key or "",
-            sampling=get_sampling(),
+            sampling=sampling,
             prompt_cache=get_prompt_cache(),
         )
 
@@ -966,6 +971,7 @@ class Agent:
             models=dict(parent.models),
             output_style=parent.output_style,
             custom_system_prompt=parent.custom_system_prompt,
+            reasoning_effort=parent.reasoning_effort,
             command_rules={
                 kind: list(patterns)
                 for kind, patterns in parent.command_rules.items()

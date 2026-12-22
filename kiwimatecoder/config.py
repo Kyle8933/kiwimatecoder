@@ -2403,6 +2403,16 @@ def _coerce_sampling(key: str, value: Any) -> Any:
     return effort
 
 
+def coerce_reasoning_effort(value: Any) -> str:
+    """Validate one reasoning-effort value and return it lower-cased.
+
+    Raises ``ValueError`` for anything outside :data:`REASONING_EFFORTS`, with
+    the same message :func:`set_sampling` gives. ``/effort`` uses this for its
+    per-session override so the accepted levels cannot drift from config.
+    """
+    return _coerce_sampling("reasoning_effort", value)
+
+
 def set_sampling(updates: dict[str, Any]) -> dict[str, Any]:
     """Set/clear sampling parameters (a value of None or "" clears a key)."""
     cfg = load_config()
